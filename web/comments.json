@@ -1,0 +1,26 @@
+{
+  "name": "Muhammad Fahad Amir",
+  "title": "Im i fahad or not",
+  "start": ["Ajao Raja Sahab", "Welcome. I play like I actually play, mistakes included."],
+
+  "user_capture": ["You took that? Fine.", "Free material, huh."],
+  "user_capture_queen": ["My queen!? That hurts.", "Okay, that one stings."],
+  "user_hangs_piece": ["Are you sure about that move?", "That piece looks lonely out there."],
+  "user_check": ["Check. Rude.", "I see you coming for my king."],
+  "user_promotion": ["A new queen. Show off.", "Promoted already?"],
+  "user_castle": ["Castled. Playing it safe.", "King tucked away, nice."],
+  "user_early_queen": ["Queen out this early? Bold.", "Early queen. I know that move well."],
+
+  "bot_capture": ["I'll take that.", "Thanks for the piece."],
+  "bot_capture_queen": ["Queen trade? Or free queen.", "Your queen is mine."],
+  "bot_check": ["Check.", "Your king looks nervous."],
+  "bot_promotion": ["Promotion time.", "Another queen for me."],
+  "bot_castle": ["Castling, as one does.", "King safe. Now we can fight."],
+  "bot_hangs_piece": ["Ugh, that was probably bad.", "Did I just hang that?"],
+
+  "quiet": ["Hmm.", "Interesting.", "Let me think about this one."],
+
+  "user_wins": ["Well played. You got me.", "Good game. I want a rematch."],
+  "bot_wins": ["Checkmate. Good game.", "Gotcha. Better luck next time."],
+  "draw": ["A draw. Fair enough.", "Neither of us blinked."]
+}

@@ -1,0 +1,144 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chess Twin</title>
+<link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<style>
+body{margin:0;background:#262522;color:#eee;font:15px system-ui,"Segoe UI",Arial,sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:14px}
+button,select{background:#3d3a37;color:#eee;border:0;border-radius:6px;padding:9px 12px;font-size:14px;cursor:pointer}
+button:hover{background:#4d4a47}button:disabled{opacity:.5}.hide{display:none!important}
+.cards{display:flex;gap:10px;margin:12px 0}.card{flex:1;background:#33312e;border:2px solid transparent;border-radius:10px;padding:10px;text-align:center;cursor:pointer}
+.card.sel{border-color:#81b64c}.av{width:72px;height:72px;border-radius:50%;background:#555 center/cover;margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-size:34px;flex:none}
+.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;align-items:center}
+#play{background:#81b64c;color:#111;font-weight:700;width:100%;padding:13px;font-size:17px}
+.top{display:flex;gap:10px;align-items:center;margin-bottom:8px}.top .av{width:52px;height:52px;font-size:26px;margin:0}
+#bubble{background:#fff;color:#222;border-radius:8px;padding:7px 11px;min-height:18px;margin-top:3px}
+.clk{background:#3d3a37;padding:6px 10px;border-radius:6px;font:700 18px monospace;min-width:62px;text-align:center}
+.bw{display:flex;gap:6px}#evb{width:22px;background:#222;position:relative;border-radius:4px;overflow:hidden;flex:none}
+#evw{position:absolute;bottom:0;left:0;right:0;background:#eee;height:50%;transition:height .3s}
+#bwrap{position:relative;flex:1}#ov{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#fb{min-height:22px;margin:6px 0;font-weight:600}
+#end{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center}
+#end>div{background:#33312e;border-radius:12px;padding:20px;width:min(90vw,380px);text-align:center}
+</style></head><body><div class="wrap">
+<div id="setup"><h2>Choose your opponent</h2><div class="cards" id="cards"></div>
+<div class="row"><label>Time</label><select id="tc"><option value="0,0">No timer</option><optgroup label="Bullet"><option value="60,0">1 min</option><option value="60,1">1 | 1</option><option value="120,1">2 | 1</option></optgroup><optgroup label="Blitz"><option value="180,2">3 | 2</option><option value="300,0">5 min</option><option value="300,5">5 | 5</option></optgroup><optgroup label="Rapid"><option value="600,0">10 min</option></optgroup></select>
+<label>Play as</label><select id="side"><option value="w">White</option><option value="b">Black</option><option value="r">Random</option></select></div>
+<button id="play" disabled>Loading...</button></div>
+<div id="game" class="hide">
+<div class="top"><div class="av" id="oav"></div><div style="flex:1"><b id="oname"></b><div id="bubble"></div></div><div class="clk" id="ck-o"></div></div>
+<div class="bw"><div id="evb"><div id="evw"></div></div><div id="bwrap"><div id="board"></div><svg id="ov" viewBox="0 0 8 8"></svg></div></div>
+<div class="top" style="margin-top:8px"><b style="flex:1">You</b><div class="clk" id="ck-u"></div></div>
+<div id="fb"></div>
+<div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="resign">Resign</button><select id="opt"><option value="">Options</option><option value="flip">Flip board</option><option value="explore">Explore</option><option value="share">Share game</option><option value="save">Save game</option></select></div>
+<div class="row"><label><input type="checkbox" id="oc" checked> Bot chat</label><label><input type="checkbox" id="oe" checked> Eval bar</label><label><input type="checkbox" id="os"> Suggestion arrow</label><label><input type="checkbox" id="ot"> Threat arrow</label><label><input type="checkbox" id="of" checked> Move feedback</label></div></div>
+<div id="end" class="hide"><div><h2 id="res"></h2><div id="rev"></div><div class="row" style="justify-content:center"><button id="brev">Game review</button><button id="rem">Rematch</button><button id="nb">New bot</button></div></div></div>
+</div>
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script>
+const TEMP=0;ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';ort.env.wasm.numThreads=1;
+const $=id=>document.getElementById(id);
+const VAL={p:1,n:3,b:3,r:5,q:9,k:100},PI={p:0,n:1,b:2,r:3,q:4,k:5};
+const PRI=['capture_queen','hangs_piece','check','promotion','castle','capture','early_queen'];
+const BOTS=[
+{id:'martin',name:'Martin',sub:'Beginner. Plays randomly.',pic:'martin.jpg',emo:'🙂',talk:{start:['Hi! I just learned how the horsey moves.'],user_wins:['Wow, you got me!'],bot_wins:['I won?! Really?'],draw:['A draw, nice.'],quiet:['Hmm...','Um, this one?']}},
+{id:'twin',name:'',sub:'Plays like me.',pic:'me.jpg',emo:'♟️'},
+{id:'sf',name:'Stockfish',sub:'Unbeatable engine.',pic:'stockfish.jpg',emo:'🤖',talk:{start:['Good luck. You will need it.'],user_wins:['Impossible.'],bot_wins:['As expected.'],draw:['Draw.'],quiet:['Calculating...']}}];
+let C={},session=null,sfw=null,sfq=Promise.resolve(),sel=1,bot=BOTS[1],me='w',g=new Chess(),board,over=false,busy=false,mode='play',evals=[],labels=[],clk={w:0,b:0},inc=0,timed=false,last=0,tick=null,arrows=[],pend=null,ready=false;
+function avatar(el,b){el.style.backgroundImage='';el.textContent=b.emo;const im=new Image();im.onload=()=>{el.style.backgroundImage=`url(${b.pic})`;el.textContent=''};im.src=b.pic}
+function say(k){const l=(bot.talk||C)[k];return l&&l.length?l[Math.random()*l.length|0]:null}
+function pick(ev,s){for(const n of PRI)if(ev.has(n)){const l=say(s+'_'+n);if(l)return l}return null}
+/* engine */
+function sf(fen,ms){return sfq=sfq.then(()=>new Promise(res=>{let L=null;const turn=fen.split(' ')[1];
+sfw.onmessage=e=>{const l=String(e.data),m=l.match(/score (cp|mate) (-?\d+)/);if(l.startsWith('info')&&m)L=m;
+else if(l.startsWith('bestmove')){let cp=0;if(L){const v=+L[2];cp=L[1]==='cp'?v:(v>0?10000-v:-10000-v);if(turn==='b')cp=-cp}res({cp,best:l.split(' ')[1]})}};
+sfw.postMessage('position fen '+fen);sfw.postMessage('go movetime '+ms)}))}
+function evalPos(fen){const c=new Chess(fen);if(c.in_checkmate())return Promise.resolve({cp:c.turn()==='w'?-10000:10000});if(c.game_over())return Promise.resolve({cp:0});return sf(fen,350)}
+const wp=cp=>1/(1+Math.exp(-cp/400)),side=(cp,c)=>c==='w'?wp(cp):1-wp(cp);
+const LAB=[[.005,'Best','#96bc4b'],[.02,'Excellent','#96bc4b'],[.05,'Good','#a3a3a3'],[.1,'Inaccuracy','#f7c631'],[.2,'Mistake','#e58f2a'],[2,'Blunder','#ca3431']];
+const classify=(p,c,m)=>{const loss=side(p,m)-side(c,m);return LAB.find(x=>loss<x[0])||LAB[5]};
+async function analyze(){const n=g.history().length,fen=g.fen(),r=await evalPos(fen);evals[n]=r.cp;if(fen!==g.fen())return;
+if($('oe').checked)$('evw').style.height=wp(r.cp)*100+'%';
+if(n>0&&evals[n-1]!==undefined){const mover=n%2?'w':'b',L=classify(evals[n-1],r.cp,mover);labels[n]=L;
+if($('of').checked&&(mode==='explore'||mover===me))$('fb').innerHTML=`${g.history()[n-1]}: <span style="color:${L[2]}">${L[1]}</span>`}}
+async function refreshArrows(hint){arrows=[];draw();if(over)return;const fen=g.fen();
+if(hint||($('os').checked&&(g.turn()===me||mode==='explore'))){const r=await sf(fen,400);if(fen===g.fen())arrows.push([r.best,'#81b64c'])}
+if($('ot').checked&&!g.in_check()){const f=fen.replace(/ (w|b) /,(m,x)=>x==='w'?' b ':' w ').replace(/ [a-h][36] /,' - ');const r=await sf(f,300);if(fen===g.fen())arrows.push([r.best,'#ca3431'])}
+draw()}
+function draw(){const o=board.orientation()==='white',xy=s=>{const f=s.charCodeAt(0)-97,r=+s[1]-1;return[(o?f:7-f)+.5,(o?7-r:r)+.5]};
+$('ov').innerHTML=arrows.filter(a=>a[0]&&a[0].length>=4&&a[0][0]!=='(').map(([m,c])=>{const a=xy(m.slice(0,2)),b=xy(m.slice(2,4));return`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width=".16" stroke-linecap="round" opacity=".8"/><circle cx="${b[0]}" cy="${b[1]}" r=".22" fill="${c}" opacity=".8"/>`}).join('')}
+/* twin model (mirrors src/data.py) */
+const sq=n=>(n.charCodeAt(1)-49)*8+(n.charCodeAt(0)-97);
+function encode(){const mir=g.turn()==='b',d=new Float32Array(1024),bd=g.board();
+for(let i=0;i<8;i++)for(let j=0;j<8;j++){const p=bd[i][j];if(!p)continue;let r=7-i,w=p.color==='w';if(mir){r=7-r;w=!w}d[(PI[p.type]+(w?0:6))*64+r*8+j]=1}
+const c=g.fen().split(' ')[2],h=x=>c.indexOf(x)>=0;(mir?[h('k'),h('q'),h('K'),h('Q')]:[h('K'),h('Q'),h('k'),h('q')]).forEach((f,k)=>{if(f)d.fill(1,(12+k)*64,(13+k)*64)});return{d,mir}}
+async function pickMove(){const{d,mir}=encode(),o=await session.run({board:new ort.Tensor('float32',d,[1,16,8,8])}),lg=o.logits.data;
+const ms=g.moves({verbose:true}).filter(m=>!m.promotion||m.promotion==='q'),sc=ms.map(m=>{let a=sq(m.from),b=sq(m.to);if(mir){a^=56;b^=56}return lg[a*64+b]}),mx=Math.max(...sc);
+if(TEMP<.05)return ms[sc.indexOf(mx)];const w=sc.map(s=>Math.exp((s-mx)/TEMP));let r=Math.random()*w.reduce((a,b)=>a+b,0);for(let i=0;i<w.length;i++){r-=w[i];if(r<=0)return ms[i]}return ms[ms.length-1]}
+/* comment events (mirrors app/server.py) */
+function hangs(mv){const val=VAL[mv.promotion||mv.piece],caps=g.moves({verbose:true}).filter(m=>m.to===mv.to&&m.captured);if(!caps.length)return false;
+caps.sort((a,b)=>VAL[a.piece]-VAL[b.piece]);const ch=caps[0];g.move(ch);const def=g.moves({verbose:true}).some(m=>m.to===mv.to&&m.captured);g.undo();
+return(!def||VAL[ch.piece]<val)&&val-(mv.captured?VAL[mv.captured]:0)>=2}
+function describe(mv,ply){const e=new Set();if(mv.captured)e.add('capture');if(mv.captured==='q')e.add('capture_queen');if(/[kq]/.test(mv.flags))e.add('castle');
+if(mv.promotion)e.add('promotion');if(mv.san.includes('+'))e.add('check');if(mv.piece==='q'&&!mv.captured&&ply<8)e.add('early_queen');if(mv.piece!=='k'&&hangs(mv))e.add('hangs_piece');return e}
+/* clocks */
+const fmt=ms=>{const s=Math.ceil(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function showClk(){$('ck-u').textContent=timed?fmt(clk[me]):'';$('ck-o').textContent=timed?fmt(clk[me==='w'?'b':'w']):''}
+function tickClock(c){if(!timed)return;const t=Date.now();clk[c]-=t-last;last=t;clk[c]+=inc*1000;showClk()}
+function startClock(){clearInterval(tick);if(!timed)return;last=Date.now();tick=setInterval(()=>{if(over||mode!=='play')return;const t=Date.now(),c=g.turn();clk[c]-=t-last;last=t;if(clk[c]<=0){clk[c]=0;showClk();finish(c==='w'?'0-1':'1-0','timeout');return}showClk()},100)}
+/* game flow */
+function play(m,byUser){const ply=g.history().length,mover=g.turn(),mv=g.move({from:m.from,to:m.to,promotion:m.promotion||'q'});if(!mv)return;
+tickClock(mover);board.position(g.fen());const ev=describe(mv,ply);analyze();
+if(byUser)pend=bot.id==='twin'?pick(ev,'user'):null;else{const c=pend||(bot.id==='twin'?pick(ev,'bot'):null)||(Math.random()<.25?say('quiet'):null);pend=null;if(c)$('bubble').textContent=c}
+if(g.game_over())return finish(g.in_checkmate()?(mover==='w'?'1-0':'0-1'):'1/2-1/2',g.in_checkmate()?'checkmate':'draw');
+if(byUser&&mode==='play')botMove();else{busy=false;refreshArrows()}}
+async function botMove(){busy=true;await new Promise(r=>setTimeout(r,400));if(over)return;let m;
+if(bot.id==='martin'){const ms=g.moves({verbose:true});m=ms[Math.random()*ms.length|0]}
+else if(bot.id==='twin')m=await pickMove();
+else{const r=await sf(g.fen(),700);m={from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]}}
+if(over)return;play(m,false)}
+function finish(result,why){if(over)return;over=true;busy=false;clearInterval(tick);arrows=[];draw();
+const win=(result==='1-0'&&me==='w')||(result==='0-1'&&me==='b'),dr=result==='1/2-1/2';
+$('res').textContent=dr?'Draw':win?'You won':'You lost';$('rev').textContent=({checkmate:'by checkmate',timeout:'on time',resign:'by resignation'})[why]||'';
+const l=say(dr?'draw':win?'user_wins':'bot_wins');if(l)$('bubble').textContent=l;
+g.header('White',me==='w'?'Me':bot.name,'Black',me==='b'?'Me':bot.name,'Result',result);$('end').classList.remove('hide')}
+function review(){const cnt={w:{},b:{}};labels.forEach((l,i)=>{if(l){const c=i%2?'w':'b';cnt[c][l[1]]=(cnt[c][l[1]]||0)+1}});
+const f=c=>LAB.map(l=>l[1]+' '+(cnt[c][l[1]]||0)).join(' · '),n=Math.max(evals.length-1,1),pts=Array.from(evals,e=>wp(e||0)),
+poly=pts.map((p,i)=>`${i/n*300},${60-p*60}`).join(' ');
+$('rev').innerHTML=`<p>White: ${f('w')}</p><p>Black: ${f('b')}</p><svg viewBox="0 0 300 60" style="width:100%;background:#222"><polyline points="${poly}" fill="none" stroke="#81b64c" stroke-width="1.5"/></svg>`}
+function start(){bot=BOTS[sel];me=$('side').value;if(me==='r')me=Math.random()<.5?'w':'b';
+const[b0,i0]=$('tc').value.split(',').map(Number);inc=i0;timed=b0>0;clk={w:b0*1000,b:b0*1000};
+g=new Chess();over=false;busy=false;mode='play';evals=[];labels=[];pend=null;arrows=[];
+$('setup').classList.add('hide');$('game').classList.remove('hide');$('end').classList.add('hide');$('fb').textContent='';
+board.orientation(me==='w'?'white':'black');board.start();avatar($('oav'),bot);$('oname').textContent=bot.name;
+$('bubble').textContent=say('start')||'';showClk();$('evb').style.transform=me==='b'?'rotate(180deg)':'';$('evw').style.height='50%';
+$('evb').style.display=$('oe').checked?'':'none';$('bubble').style.display=$('oc').checked?'':'none';
+analyze();startClock();if(me==='b')botMove();else refreshArrows()}
+function buildCards(){$('cards').innerHTML=BOTS.map((b,i)=>`<div class="card${i==sel?' sel':''}" data-i="${i}"><div class="av"></div><b>${b.name}</b><div style="font-size:12px;color:#aaa">${b.sub}</div></div>`).join('');
+document.querySelectorAll('.card').forEach(c=>{avatar(c.firstChild,BOTS[c.dataset.i]);c.onclick=()=>{sel=+c.dataset.i;buildCards()}})}
+board=Chessboard('board',{draggable:true,position:'start',pieceTheme:'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+onDragStart:(s,p)=>{if(!ready||over||busy)return false;if(mode==='play'?(g.turn()!==me||p[0]!==me):p[0]!==g.turn())return false},
+onDrop:(s,t)=>{if(!g.moves({verbose:true}).some(m=>m.from===s&&m.to===t))return'snapback';busy=true;play({from:s,to:t},true)},
+onSnapEnd:()=>board.position(g.fen())});
+$(window).resize(()=>{board.resize();draw()});
+$('play').onclick=start;$('rem').onclick=()=>{$('side').value=me==='w'?'b':'w';start()};
+$('nb').onclick=()=>{$('game').classList.add('hide');$('end').classList.add('hide');$('setup').classList.remove('hide')};
+$('brev').onclick=review;$('resign').onclick=()=>{if(mode==='play')finish(me==='w'?'0-1':'1-0','resign')};
+$('hint').onclick=()=>{if(!over&&!busy)refreshArrows(true)};
+$('undo').onclick=()=>{if(busy||over||mode!=='play')return;let n=g.turn()===me?2:1;while(n--&&g.history().length>(me==='b'?1:0))g.undo();
+evals.length=labels.length=g.history().length+1;board.position(g.fen());$('fb').textContent='';analyze();refreshArrows()};
+$('oc').onchange=()=>$('bubble').style.display=$('oc').checked?'':'none';
+$('oe').onchange=()=>{$('evb').style.display=$('oe').checked?'':'none';analyze()};
+$('os').onchange=$('ot').onchange=()=>refreshArrows();
+$('opt').onchange=e=>{const v=e.target.value;e.target.value='';
+if(v==='flip'){board.flip();draw()}
+if(v==='explore'){mode='explore';over=false;busy=false;clearInterval(tick);$('end').classList.add('hide');$('os').checked=true;analyze();refreshArrows()}
+if(v==='save'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([g.pgn()],{type:'text/plain'}));a.download='game.pgn';a.click()}
+if(v==='share'){const t=g.pgn();navigator.share?navigator.share({title:'My chess game',text:t}):navigator.clipboard.writeText(t).then(()=>alert('PGN copied'))}};
+(async()=>{try{C=await(await fetch('comments.json')).json()}catch(e){}
+BOTS[1].name=C.name||'My Twin';buildCards();
+try{session=await ort.InferenceSession.create('model.onnx',{executionProviders:['wasm']})}catch(e){console.error(e)}
+sfw=new Worker('sf/stockfish-19-lite-single.js');sfw.postMessage('uci');
+ready=true;$('play').disabled=false;$('play').textContent='Play'})();
+</script></body></html>
